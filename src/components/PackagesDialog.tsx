@@ -2,36 +2,16 @@ import { useState, useCallback, useEffect, useRef, useLayoutEffect } from "react
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, Loader2, Lock, X, Code2, Megaphone, Briefcase, Info } from "lucide-react";
-import { toast } from "sonner";
+import { Check, X, Code2, Megaphone, Briefcase, Info } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useLavaCursor } from "@/hooks/use-lava-cursor";
-import { supabase } from "@/integrations/supabase/client";
-import { getCheckoutContext, hasFalloffConsent, recordFalloff, markCheckoutPending, updateCheckoutPendingSessionId } from "@/lib/checkoutTracking";
-import { getAffiliateRef } from "@/lib/affiliateRef";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogClose } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import applePayLogo from "@/assets/apple-pay.png";
-import gpayLogo from "@/assets/gpay-logo.png";
-import BuyDetailsPrompt, { BuyerDetails, BuyerDomainChoice, VisionBrief } from "@/components/BuyDetailsPrompt";
-import HoneypotField from "@/components/HoneypotField";
-import { useAntiSpam } from "@/lib/anti-spam";
 import { getServiceByName } from "@/data/services";
 import ServiceSalesView from "@/components/services/ServiceSalesView";
-import { PaymentMethodDialog, type PaymentChoiceContext } from "@/components/PaymentMethodDialog";
-
-const PACKAGE_KEY_TO_SLUG: Record<string, string> = {
-  fullWorks: "full-works",
-  elite: "elite",
-  growth: "retainer-growth",
-  scale: "retainer-scale",
-  enterprise: "retainer-enterprise",
-};
-
-
+import { openEnquiry } from "@/lib/enquiries";
 
 const PACKAGES = {
   fullWorks: {
@@ -257,84 +237,6 @@ function ServiceItemRow({ item }: { item: ServiceItem }) {
   );
 }
 
-
-const ENTERPRISE_FIELDS = [
-  { key: "email", label: "Email", placeholder: "you@company.com", inputMode: "email" },
-  { key: "name", label: "Contact name", placeholder: "Your name", inputMode: "text" },
-  { key: "company", label: "Company name", placeholder: "Company", inputMode: "text" },
-  { key: "number", label: "Number", placeholder: "Phone number", inputMode: "tel" },
-] as const;
-
-type EnterpriseForm = Record<(typeof ENTERPRISE_FIELDS)[number]["key"], string>;
-
-async function handleCheckout(priceId: string, mode: string, packageName: string, billing: string, buyer?: BuyerDetails, domainChoice?: BuyerDomainChoice, vision?: VisionBrief) {
-  await recordFalloff({ event: "checkout_started", priceId, mode, packageName, billing });
-  markCheckoutPending({ packageName, billing });
-  const domainPayload =
-    domainChoice && domainChoice.kind === "buy"
-      ? { domain: domainChoice.domain, domainTopUpGbp: domainChoice.topUpGbp }
-      : {};
-  const visionPayload = vision && (vision.imageUrl || vision.prompt)
-    ? { visionBrief: { prompt: vision.prompt, imageUrl: vision.imageUrl ?? null } }
-    : {};
-  const { data, error } = await supabase.functions.invoke("create-checkout", {
-    body: { priceId, mode, packageName, billing, clientContext: hasFalloffConsent() ? getCheckoutContext() : undefined, buyer, affiliateRef: getAffiliateRef() ?? undefined, ...domainPayload, ...visionPayload },
-  });
-  if (error || data?.error || !data?.url) {
-    const message =
-      (data && typeof data.error === "string" && data.error) ||
-      (error && (error as { message?: string }).message) ||
-      "Couldn't start checkout. Please try again or contact support.";
-    console.error("create-checkout failed:", { error, data });
-    throw new Error(message);
-  }
-  if (data?.sessionId) updateCheckoutPendingSessionId(data.sessionId);
-  window.location.href = data.url;
-}
-
-function PaymentMethodIcons() {
-  return (
-    <div className="flex items-center justify-center mt-2 gap-[21px]">
-      {/* Visa */}
-      <svg viewBox="0 0 48 32" className="w-[3.3rem] h-[2.15rem] md:w-11 md:h-7" fill="none">
-        <rect width="48" height="32" fill="currentColor" className="text-foreground"/>
-        <text x="24" y="20" textAnchor="middle" fontSize="12" fontWeight="bold" fontStyle="italic" fill="currentColor" className="text-background">VISA</text>
-      </svg>
-      {/* Mastercard */}
-      <svg viewBox="0 0 48 32" className="w-[3.3rem] h-[2.15rem] md:w-11 md:h-7" fill="none">
-        <rect width="48" height="32" fill="currentColor" className="text-foreground"/>
-        <circle cx="20" cy="16" r="8" fill="currentColor" className="text-background" opacity="0.95"/>
-        <circle cx="28" cy="16" r="8" fill="currentColor" className="text-background" opacity="0.7"/>
-      </svg>
-      {/* Amex */}
-      <svg viewBox="0 0 48 32" className="w-[3.3rem] h-[2.15rem] md:w-11 md:h-7" fill="none">
-        <rect width="48" height="32" fill="currentColor" className="text-foreground"/>
-        <text x="24" y="18" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="currentColor" className="text-background">AMEX</text>
-      </svg>
-      {/* Apple Pay */}
-      <div className="w-[3.3rem] h-[2.15rem] md:w-11 md:h-7 flex items-center justify-center" style={{ background: "rgba(255,255,255,1)" }}>
-        <img src={applePayLogo} alt="Apple Pay" className="h-5 md:h-4 w-auto" style={{ filter: "brightness(0)", opacity: 1 }} />
-      </div>
-      {/* Google Pay */}
-      <div className="w-[3.3rem] h-[2.15rem] md:w-11 md:h-7 flex items-center justify-center" style={{ background: "rgba(255,255,255,1)" }}>
-        <img src={gpayLogo} alt="Google Pay" className="h-5 md:h-4 w-auto" style={{ filter: "brightness(0)", opacity: 1 }} />
-      </div>
-    </div>
-  );
-}
-
-function StripeBadge() {
-  return (
-    <div className="flex flex-col items-center my-0 pb-[10px]">
-      <div className="flex items-center justify-center gap-1.5 mt-3 opacity-90">
-        <Lock className="w-3 h-3 text-foreground" />
-        <span className="text-[10px] text-foreground tracking-wide">Powered by</span>
-        <span className="text-[10px] font-bold tracking-wide text-foreground">Stripe</span>
-      </div>
-      <PaymentMethodIcons />
-    </div>
-  );
-}
 
 function PackageExamples({ label, items }: { label: string; items: { name: string; url: string }[] }) {
   return (
@@ -710,102 +612,15 @@ function DesktopShell({ spinIn, initialServices = false }: { spinIn: boolean; in
   );
 }
 
-function GlassBuyButton({ onClick, disabled, loading, label }: { onClick: () => void; disabled: boolean; loading: boolean; label: string }) {
+function GlassBuyButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
     <Button
       variant="pricing"
       onClick={onClick}
-      disabled={disabled}
       className="h-auto w-full py-2 font-semibold"
     >
-      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : label}
+      {label}
     </Button>
-  );
-}
-
-function EnterpriseDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [step, setStep] = useState(0);
-  const [form, setForm] = useState<EnterpriseForm>({ email: "", name: "", company: "", number: "" });
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const { honeypotValue, setHoneypotValue, isHuman } = useAntiSpam();
-  const field = ENTERPRISE_FIELDS[step];
-
-  const continueForm = async () => {
-    const value = form[field.key].trim();
-    if (!value) return;
-    if (field.key === "email" && !/^\S+@\S+\.\S+$/.test(value)) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    setError("");
-    if (step < ENTERPRISE_FIELDS.length - 1) setStep((current) => current + 1);
-    else {
-      setSubmitting(true);
-      if (!isHuman()) { setSubmitting(false); setSubmitted(true); return; }
-      const cleanForm = {
-        email: form.email.trim().slice(0, 255),
-        name: form.name.trim().slice(0, 100),
-        company: form.company.trim().slice(0, 100),
-        number: form.number.trim().slice(0, 50),
-      };
-      const { error: insertError } = await supabase.from("contact_inquiries").insert({
-        email: cleanForm.email,
-        name: cleanForm.name,
-        message: `Enterprise enquiry\nCompany: ${cleanForm.company}\nNumber: ${cleanForm.number}`,
-      });
-      setSubmitting(false);
-      if (insertError) {
-        setError("Could not send this request. Please try again.");
-        return;
-      }
-      // Enterprise enquiries stay in the inbox (contact_inquiries) and are NOT written
-      // into the clients book. A contact only becomes a client when marked gold in the portal.
-      setSubmitted(true);
-    }
-  };
-
-  return (
-    <Drawer open={open} onOpenChange={(nextOpen) => { onOpenChange(nextOpen); if (!nextOpen) { setStep(0); setSubmitted(false); setSubmitting(false); setError(""); } }}>
-      <DrawerContent className="border-border bg-background/95 px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-xl">
-        <DrawerHeader className="px-0 text-left">
-          <DrawerTitle>{submitted ? "Enterprise request received" : "Talk to sales"}</DrawerTitle>
-          <DrawerDescription>{submitted ? "We'll be in touch shortly." : `Step ${step + 1} of ${ENTERPRISE_FIELDS.length}`}</DrawerDescription>
-        </DrawerHeader>
-        <HoneypotField value={honeypotValue} onChange={setHoneypotValue} />
-        {submitted ? (
-          <Button variant="pricing" onClick={() => onOpenChange(false)} className="h-12 w-full font-semibold">Done</Button>
-        ) : (
-          <div className="space-y-5">
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${((step + 1) / ENTERPRISE_FIELDS.length) * 100}%` }} />
-            </div>
-            <div className="space-y-3">
-              <label className="text-sm font-medium text-foreground">{field.label} *</label>
-              <Input
-                autoFocus
-                inputMode={field.inputMode}
-                placeholder={field.placeholder}
-                value={form[field.key]}
-                onChange={(e) => setForm((current) => ({ ...current, [field.key]: e.target.value }))}
-                onKeyDown={(e) => { if (e.key === "Enter") continueForm(); }}
-                className="h-12 text-base"
-              />
-              {error && <p className="text-sm text-destructive">{error}</p>}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" onClick={() => step > 0 ? setStep((current) => current - 1) : onOpenChange(false)}>
-                {step > 0 ? "Back" : "Cancel"}
-              </Button>
-              <Button variant="pricing" onClick={continueForm} disabled={!form[field.key].trim() || submitting}>
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : step === ENTERPRISE_FIELDS.length - 1 ? "Send" : "Next"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </DrawerContent>
-    </Drawer>
   );
 }
 
@@ -852,14 +667,10 @@ function BillingToggle({
 type ServiceAction = "pricing" | "sales";
 function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFlipped?: boolean; onServiceAction?: (action: ServiceAction) => void }) {
 
-  const [loading, setLoading] = useState<string | null>(null);
   const [growthBilling, setGrowthBilling] = useState<"monthly" | "yearly">("monthly");
   const [scaleBilling, setScaleBilling] = useState<"monthly" | "yearly">("monthly");
   const [enterpriseBilling, setEnterpriseBilling] = useState<"monthly" | "yearly">("monthly");
   const [enterpriseSize, setEnterpriseSize] = useState<EnterpriseSizeKey>("small");
-  const [pending, setPending] = useState<{ priceId: string; mode: string; key: string; packageName: string; billing: string } | null>(null);
-  const [submittingBuyer, setSubmittingBuyer] = useState(false);
-
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
@@ -872,40 +683,6 @@ function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFl
     e.currentTarget.style.setProperty("--mouse-x", "0");
     e.currentTarget.style.setProperty("--mouse-y", "0");
   }, []);
-
-  const [paymentChoice, setPaymentChoice] = useState<PaymentChoiceContext | null>(null);
-  const [invoicePrefill, setInvoicePrefill] = useState<{ name?: string; email?: string; company?: string; phone?: string; address_line1?: string; city?: string; postcode?: string; country?: string } | null>(null);
-  const buy = (priceId: string, mode: string, key: string, packageName: string, billing: string) => {
-    setPending({ priceId, mode, key, packageName, billing });
-  };
-
-  const confirmBuy = async (buyer: BuyerDetails, domainChoice?: BuyerDomainChoice, vision?: VisionBrief) => {
-    if (!pending) return;
-    setSubmittingBuyer(true);
-    setLoading(pending.key);
-    try {
-      await handleCheckout(pending.priceId, pending.mode, pending.packageName, pending.billing, buyer, domainChoice, vision);
-    } catch (e) {
-      const msg = (e as Error)?.message || "Payment failed. Please try again.";
-      console.error(e);
-      toast.error(msg);
-    } finally {
-      setSubmittingBuyer(false);
-      setLoading(null);
-    }
-  };
-
-  const handleInvoiceFromPrompt = async (buyer: BuyerDetails, _vision?: VisionBrief) => {
-    if (!pending) return;
-    const slug = PACKAGE_KEY_TO_SLUG[pending.key];
-    if (!slug) {
-      await confirmBuy(buyer, undefined, _vision);
-      return;
-    }
-    setPaymentChoice({ packageSlug: slug, packageName: pending.packageName, billing: pending.billing });
-    setInvoicePrefill({ name: buyer.name, email: buyer.email, company: buyer.company, phone: buyer.phone, address_line1: buyer.address_line1, city: buyer.city, postcode: buyer.postcode, country: buyer.country });
-    setPending(null);
-  };
 
   const growth = RETAINER_TIERS.growth;
   const scale = RETAINER_TIERS.scale;
@@ -973,16 +750,12 @@ function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFl
         </ul>
         <GlassBuyButton
           onClick={() =>
-            buy(
-              growthBilling === "monthly" ? growth.monthlyPriceId : growth.yearlyPriceId,
-              "subscription",
-              "growth",
-              "Growth",
-              growthBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-            )
+            openEnquiry({
+              mode: "order",
+              packageName: "Growth",
+              billing: growthBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+            })
           }
-          disabled={!!loading}
-          loading={loading === "growth"}
           label="Subscribe"
         />
         <Link to="/packages/retainer-growth" className="mt-2 block text-center text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground transition">
@@ -1065,20 +838,15 @@ function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFl
         <div className="mt-3">
         <GlassBuyButton
           onClick={() =>
-            buy(
-              scaleBilling === "monthly" ? scale.monthlyPriceId : scale.yearlyPriceId,
-              "subscription",
-              "scale",
-              "Scale",
-              scaleBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-            )
+            openEnquiry({
+              mode: "order",
+              packageName: "Scale",
+              billing: scaleBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+            })
           }
-          disabled={!!loading}
-          loading={loading === "scale"}
           label="Subscribe"
         />
         </div>
-        <div className="mt-2.5"><StripeBadge /></div>
         <Link to="/packages/retainer-scale" className="mt-2 block text-center text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground transition">
           See full details →
         </Link>
@@ -1142,20 +910,16 @@ function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFl
           {enterpriseSize === "small" ? (
             <GlassBuyButton
               onClick={() =>
-                buy(
-                  enterpriseBilling === "monthly" ? RETAINER_TIERS.enterprise.monthlyPriceId : RETAINER_TIERS.enterprise.yearlyPriceId,
-                  "subscription",
-                  "enterprise",
-                  "Enterprise",
-                  enterpriseBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-                )
+                openEnquiry({
+                  mode: "order",
+                  packageName: "Enterprise",
+                  billing: enterpriseBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+                })
               }
-              disabled={!!loading}
-              loading={loading === "enterprise"}
               label="Subscribe"
             />
           ) : (
-            <GlassBuyButton onClick={() => { window.location.href = "/get-started"; }} disabled={false} loading={false} label="Talk to sales" />
+            <GlassBuyButton onClick={() => { window.location.href = "/get-started"; }} label="Talk to sales" />
           )}
         </div>
       </motion.div>
@@ -1192,22 +956,6 @@ function DesktopCards({ servicesFlipped = false, onServiceAction }: { servicesFl
     </div>
     </motion.div>
     </div>
-
-
-    <BuyDetailsPrompt
-      open={!!pending}
-      onOpenChange={(o) => { if (!o) setPending(null); }}
-      onConfirm={confirmBuy}
-      onInvoice={handleInvoiceFromPrompt}
-      title={pending ? `Confirm – ${pending.packageName}` : "Confirm details"}
-      submitting={submittingBuyer}
-      showDomainStep={pending?.mode === "payment"}
-      packageName={pending?.packageName}
-      billing={pending?.billing}
-      packageSlug={pending ? PACKAGE_KEY_TO_SLUG[pending.key] : undefined}
-    />
-
-
     </>
   );
 }
@@ -1267,9 +1015,6 @@ function ServiceBackCard({
         >
           {data.action === "pricing" ? "View Pricing" : "Talk to Sales"}
         </Button>
-        {isCenter && data.action === "pricing" && (
-          <div className="mt-2.5"><StripeBadge /></div>
-        )}
       </div>
     </motion.div>
   );
@@ -1326,7 +1071,6 @@ function MobileShell({
         <h2 id="packages-dialog-title" className="tracking-tight text-2xl font-bold text-foreground text-center py-[10px]">
           {showServices ? "Our Services" : "Our Pricing"}
         </h2>
-        {!showServices && <StripeBadge />}
       </div>
       <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+5rem)] [-webkit-overflow-scrolling:touch]">
         {!showServices && (
@@ -1391,48 +1135,10 @@ function MobileServicesList({ onShowPricing }: { onShowPricing: () => void }) {
 }
 
 function MobileCards() {
-  const [loading, setLoading] = useState<string | null>(null);
   const [growthBilling, setGrowthBilling] = useState<"monthly" | "yearly">("monthly");
   const [scaleBilling, setScaleBilling] = useState<"monthly" | "yearly">("monthly");
   const [enterpriseBilling, setEnterpriseBilling] = useState<"monthly" | "yearly">("monthly");
   const [enterpriseSize, setEnterpriseSize] = useState<EnterpriseSizeKey>("small");
-  const [pending, setPending] = useState<{ priceId: string; mode: string; key: string; packageName: string; billing: string } | null>(null);
-  const [submittingBuyer, setSubmittingBuyer] = useState(false);
-
-  const [paymentChoice, setPaymentChoice] = useState<PaymentChoiceContext | null>(null);
-  const [invoicePrefill, setInvoicePrefill] = useState<{ name?: string; email?: string; company?: string; phone?: string; address_line1?: string; city?: string; postcode?: string; country?: string } | null>(null);
-  const buy = (priceId: string, mode: string, key: string, packageName: string, billing: string) => {
-    setPending({ priceId, mode, key, packageName, billing });
-  };
-
-  const confirmBuy = async (buyer: BuyerDetails, domainChoice?: BuyerDomainChoice, vision?: VisionBrief) => {
-    if (!pending) return;
-    setSubmittingBuyer(true);
-    setLoading(pending.key);
-    try {
-      await handleCheckout(pending.priceId, pending.mode, pending.packageName, pending.billing, buyer, domainChoice, vision);
-    } catch (e) {
-      const msg = (e as Error)?.message || "Payment failed. Please try again.";
-      console.error(e);
-      toast.error(msg);
-    } finally {
-      setSubmittingBuyer(false);
-      setLoading(null);
-    }
-  };
-
-  const handleInvoiceFromPrompt = async (buyer: BuyerDetails, _vision?: VisionBrief) => {
-    if (!pending) return;
-    const slug = PACKAGE_KEY_TO_SLUG[pending.key];
-    if (!slug) {
-      await confirmBuy(buyer, undefined, _vision);
-      return;
-    }
-    setPaymentChoice({ packageSlug: slug, packageName: pending.packageName, billing: pending.billing });
-    setInvoicePrefill({ name: buyer.name, email: buyer.email, company: buyer.company, phone: buyer.phone, address_line1: buyer.address_line1, city: buyer.city, postcode: buyer.postcode, country: buyer.country });
-    setPending(null);
-  };
-
   const growth = RETAINER_TIERS.growth;
   const scale = RETAINER_TIERS.scale;
 
@@ -1471,16 +1177,12 @@ function MobileCards() {
         </ul>
         <GlassBuyButton
           onClick={() =>
-            buy(
-              growthBilling === "monthly" ? growth.monthlyPriceId : growth.yearlyPriceId,
-              "subscription",
-              "growth",
-              "Growth",
-              growthBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-            )
+            openEnquiry({
+              mode: "order",
+              packageName: "Growth",
+              billing: growthBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+            })
           }
-          disabled={!!loading}
-          loading={loading === "growth"}
           label="Subscribe"
         />
         <Link to="/packages/retainer-growth" className="mt-2 block text-center text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground transition">
@@ -1536,16 +1238,12 @@ function MobileCards() {
         </ul>
         <GlassBuyButton
           onClick={() =>
-            buy(
-              scaleBilling === "monthly" ? scale.monthlyPriceId : scale.yearlyPriceId,
-              "subscription",
-              "scale",
-              "Scale",
-              scaleBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-            )
+            openEnquiry({
+              mode: "order",
+              packageName: "Scale",
+              billing: scaleBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+            })
           }
-          disabled={!!loading}
-          loading={loading === "scale"}
           label="Subscribe"
         />
         <Link to="/packages/retainer-scale" className="mt-2 block text-center text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground transition">
@@ -1594,38 +1292,20 @@ function MobileCards() {
           {enterpriseSize === "small" ? (
             <GlassBuyButton
               onClick={() =>
-                buy(
-                  enterpriseBilling === "monthly" ? RETAINER_TIERS.enterprise.monthlyPriceId : RETAINER_TIERS.enterprise.yearlyPriceId,
-                  "subscription",
-                  "enterprise",
-                  "Enterprise",
-                  enterpriseBilling === "monthly" ? "Monthly subscription" : "Yearly subscription"
-                )
+                openEnquiry({
+                  mode: "order",
+                  packageName: "Enterprise",
+                  billing: enterpriseBilling === "monthly" ? "Monthly subscription" : "Yearly subscription",
+                })
               }
-              disabled={!!loading}
-              loading={loading === "enterprise"}
               label="Subscribe"
             />
           ) : (
-            <GlassBuyButton onClick={() => { window.location.href = "/get-started"; }} disabled={false} loading={false} label="Talk to sales" />
+            <GlassBuyButton onClick={() => { window.location.href = "/get-started"; }} label="Talk to sales" />
           )}
         </div>
       </div>
     </div>
-
-    <BuyDetailsPrompt
-      open={!!pending}
-      onOpenChange={(o) => { if (!o) setPending(null); }}
-      onConfirm={confirmBuy}
-      onInvoice={handleInvoiceFromPrompt}
-      title={pending ? `Confirm – ${pending.packageName}` : "Confirm details"}
-      submitting={submittingBuyer}
-      showDomainStep={pending?.mode === "payment"}
-      packageName={pending?.packageName}
-      billing={pending?.billing}
-      packageSlug={pending ? PACKAGE_KEY_TO_SLUG[pending.key] : undefined}
-    />
-
     </>
   );
 }

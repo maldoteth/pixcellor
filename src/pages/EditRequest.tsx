@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
 import { ImageAttachmentUploader } from "@/components/ImageAttachmentUploader";
 import SeoHead from "@/components/SeoHead";
+import { ENQUIRY_FAILED, sendEnquiry } from "@/lib/enquiries";
 
 const editRequestSchema = z.object({
   requestDetails: z.string().trim().min(1, "Tell us what needs changing").max(6000, "Keep this under 6000 characters"),
@@ -34,11 +34,10 @@ export default function EditRequest() {
   const orderCode = params.get("order") ?? "";
   const requirementsToken = params.get("token") ?? "";
   const [form, setForm] = useState<EditRequestForm>({ requestDetails: "" });
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [remainingRequests, setRemainingRequests] = useState<number | null | undefined>(undefined);
 
   const validAccess = useMemo(
     () => /^PXC-[A-HJ-NP-Z]{4}-\d{4}$/.test(orderCode) && /^[A-Fa-f0-9]{64}$/.test(requirementsToken),
@@ -59,29 +58,21 @@ export default function EditRequest() {
       return;
     }
 
-    // Optimistic confirm; sync in background with retries.
-    setSubmitted(true);
-    toast.success("Edit request saved.");
-
-    void (async () => {
-      const maxAttempts = 3;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const { data, error: submitError } = await supabase.functions.invoke("submit-edit-request", {
-          body: { orderCode, requirementsToken, ...parsed.data, attachments },
-        });
-        if (!submitError && !data?.error) {
-          if (typeof data?.remainingRequests === "number") setRemainingRequests(data.remainingRequests);
-          return;
-        }
-        if (attempt === maxAttempts) {
-          console.error("edit request sync failed", submitError, data?.error);
-          toast.error(data?.error || submitError?.message || "Couldn't sync your edit request — please reload and try again.");
-          setSubmitted(false);
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 800 * attempt));
-      }
-    })();
+    setSubmitting(true);
+    try {
+      await sendEnquiry({
+        kind: "Edit request",
+        name: orderCode,
+        message: parsed.data.requestDetails,
+        files: attachments,
+      });
+      setSubmitted(true);
+      toast.success("Edit request sent.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : ENQUIRY_FAILED);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -96,8 +87,7 @@ export default function EditRequest() {
               <p className="text-xs font-semibold text-muted-foreground">Pixcellor™ edit request</p>
               <h1 className="text-3xl font-semibold tracking-normal md:text-5xl">Edit request received</h1>
               <p className="leading-relaxed text-muted-foreground">
-                We’ve reopened your order as live work and saved your requested changes.
-                {typeof remainingRequests === "number" ? ` You have ${remainingRequests} edit request${remainingRequests === 1 ? "" : "s"} remaining.` : ""}
+                Thanks, we have your changes and will be in touch about them.
               </p>
             </div>
             <Button asChild>
@@ -159,8 +149,6 @@ export default function EditRequest() {
                 <ImageAttachmentUploader
                   value={attachments}
                   onChange={setAttachments}
-                  max={20}
-                  prefix={`edit-requests/${orderCode || "unknown"}`}
                   disabled={submitting || !validAccess}
                 />
               </div>
@@ -174,7 +162,7 @@ export default function EditRequest() {
                 >
                   <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-foreground/20 to-transparent transition-transform duration-700 ease-in-out group-hover:translate-x-full" />
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {submitting ? "Saving…" : "Send edit request"}
+                  {submitting ? "Sending…" : "Send edit request"}
                 </button>
               </div>
             </form>

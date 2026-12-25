@@ -10,13 +10,9 @@ const ROUTE_LOADERS: Array<{ test: (p: string) => boolean; load: () => Promise<u
   { test: (p) => p.startsWith("/packages/"), load: () => import("@/pages/PackageDetail") },
   { test: (p) => p === "/packages", load: () => import("@/pages/Packages") },
   { test: (p) => p === "/portfolio", load: () => import("@/pages/Portfolio") },
-  { test: (p) => p === "/work", load: () => import("@/pages/Work") },
   { test: (p) => p === "/services", load: () => import("@/pages/ServicesIndex") },
   { test: (p) => p.startsWith("/services/"), load: () => import("@/pages/ServicePage") },
   { test: (p) => p === "/get-started", load: () => import("@/pages/GetStarted") },
-  { test: (p) => p === "/byow", load: () => import("@/pages/ByowLanding") },
-  { test: (p) => p === "/customer-login", load: () => import("@/pages/CustomerAuth") },
-  { test: (p) => p === "/customer-portal", load: () => import("@/pages/CustomerPortal") },
   { test: (p) => p === "/legal" || p.startsWith("/legal/"), load: () => import("@/pages/Legal") },
 ];
 

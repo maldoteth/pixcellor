@@ -221,10 +221,10 @@ const GalleryCard = React.memo(function GalleryCard({
 
   return (
     <div
-      className={cn('relative w-full h-full', interactive && 'cursor-pointer')}
+      className={cn('relative w-full h-full', interactive && item.photo.by && 'cursor-pointer')}
       style={{ pointerEvents: interactive ? 'auto' : 'none', touchAction: 'none' }}
-      role="link"
-      tabIndex={interactive ? 0 : -1}
+      role={item.photo.by ? 'link' : undefined}
+      tabIndex={interactive && item.photo.by ? 0 : -1}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}

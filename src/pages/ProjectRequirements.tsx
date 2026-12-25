@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { ArrowLeft, CheckCircle2, Loader2, Send } from "lucide-react";
@@ -8,9 +8,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
 import { ImageAttachmentUploader } from "@/components/ImageAttachmentUploader";
 import SeoHead from "@/components/SeoHead";
+import { ENQUIRY_FAILED, sendEnquiry } from "@/lib/enquiries";
 
 const requirementsSchema = z.object({
   siteName: z.string().trim().min(1, "Add the site or business name").max(160, "Keep this under 160 characters"),
@@ -96,12 +96,10 @@ export default function ProjectRequirements() {
   const orderCode = params.get("order") ?? "";
   const requirementsToken = params.get("token") ?? "";
   const [form, setForm] = useState<RequirementsForm>(initialForm);
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
-  const [checkingExisting, setCheckingExisting] = useState(false);
 
   const validAccess = useMemo(
     () => /^PXC-[A-HJ-NP-Z]{4}-\d{4}$/.test(orderCode) && /^[A-Fa-f0-9]{64}$/.test(requirementsToken),
@@ -112,23 +110,6 @@ export default function ProjectRequirements() {
     setForm((current) => ({ ...current, [name]: value }));
     setErrors((current) => ({ ...current, [name]: undefined }));
   };
-
-  useEffect(() => {
-    if (!validAccess) return;
-    let cancelled = false;
-    setCheckingExisting(true);
-    supabase.functions.invoke("submit-project-requirements", {
-      body: { orderCode, requirementsToken },
-    }).then(({ data }) => {
-      if (!cancelled && data?.already_submitted) setAlreadySubmitted(true);
-    }).finally(() => {
-      if (!cancelled) setCheckingExisting(false);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [orderCode, requirementsToken, validAccess]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -146,27 +127,33 @@ export default function ProjectRequirements() {
     }
 
     setSubmitting(true);
-    const { data, error } = await supabase.functions.invoke("submit-project-requirements", {
-      body: { orderCode, requirementsToken, ...parsed.data, attachments },
-    });
-    setSubmitting(false);
-
-    if (data?.already_submitted) {
-      setAlreadySubmitted(true);
-      toast.message("Already submitted!");
+    try {
+      await sendEnquiry({
+        kind: "Project requirements",
+        name: parsed.data.siteName,
+        details: {
+          Order: orderCode,
+          "Site contents": parsed.data.siteContents,
+          Pages: parsed.data.pagesDetails,
+          "Colours and styles": parsed.data.coloursStyles,
+          "Reference links": parsed.data.referenceLinks,
+          "Images, content and socials": parsed.data.imagesContentSocials,
+          "Anything else": parsed.data.extraNotes,
+        },
+        files: attachments,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : ENQUIRY_FAILED);
       return;
-    }
-
-    if (error || data?.error) {
-      toast.error(data?.error || error?.message || "Could not save requirements");
-      return;
+    } finally {
+      setSubmitting(false);
     }
 
     setSubmitted(true);
-    toast.success("Requirements saved.");
+    toast.success("Requirements sent.");
   };
 
-  if (submitted || alreadySubmitted) {
+  if (submitted) {
     return (
       <main className="min-h-screen bg-background text-foreground flex items-center justify-center px-4 py-12">
         <Card className="w-full max-w-2xl border-border bg-card/70 backdrop-blur-xl">
@@ -176,14 +163,11 @@ export default function ProjectRequirements() {
             </div>
             <div className="space-y-3">
               <p className="text-xs font-semibold text-muted-foreground">Pixcellor™ project brief</p>
-              <h1 className="text-3xl md:text-5xl font-semibold tracking-normal">{alreadySubmitted ? "Already submitted!" : "Requirements received"}</h1>
-              <p className="text-muted-foreground leading-relaxed">{alreadySubmitted ? "Thanks — your project brief is already saved and linked to your order." : "We’ve saved your project details and linked them to your order."}</p>
+              <h1 className="text-3xl md:text-5xl font-semibold tracking-normal">Requirements received</h1>
+              <p className="text-muted-foreground leading-relaxed">Thanks, we have your project details and will be in touch about your order.</p>
             </div>
             <div className="flex flex-wrap justify-center gap-3">
               <Button asChild>
-                <Link to="/customer-portal">Go to profile dashboard</Link>
-              </Button>
-              <Button asChild variant="outline">
                 <Link to="/">Back to Pixcellor</Link>
               </Button>
             </div>
@@ -254,8 +238,6 @@ export default function ProjectRequirements() {
                 <ImageAttachmentUploader
                   value={attachments}
                   onChange={setAttachments}
-                  max={30}
-                  prefix={`project-requirements/${orderCode || "unknown"}`}
                   disabled={submitting || !validAccess}
                 />
               </div>
@@ -263,13 +245,13 @@ export default function ProjectRequirements() {
               <div className="flex flex-wrap justify-end gap-3 pt-2">
                 <button
                   type="submit"
-                  disabled={submitting || checkingExisting || !validAccess}
+                  disabled={submitting || !validAccess}
                   className="rounded-sm px-6 py-2 font-semibold text-foreground hover:brightness-125 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 relative overflow-hidden group"
                   style={pricingButtonStyle}
                 >
                   <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-gradient-to-r from-transparent via-foreground/20 to-transparent pointer-events-none" />
-                  {submitting || checkingExisting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {submitting ? "Saving…" : checkingExisting ? "Checking…" : "Send requirements"}
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {submitting ? "Sending…" : "Send requirements"}
                 </button>
               </div>
             </form>

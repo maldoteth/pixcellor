@@ -1,36 +1,17 @@
 import { useEffect, useState, lazy, Suspense } from "react";
-import { useNavigate } from "react-router-dom";
 import IntroAnimation from "@/components/ui/scroll-morph-hero";
-import { useIsMobile } from "@/hooks/use-mobile";
 import SeoHead from "@/components/SeoHead";
 import { OG_HOME } from "@/data/ogImages";
 
 // Lazy-loaded: large bundles or overlays that mount on user events.
 // Keeping these off the critical path shaves ~200KB of JS off first paint.
-const ChatBot = lazy(() => import("@/components/ChatBot"));
 const PackagesDialog = lazy(() => import("@/components/PackagesDialog"));
-const VisionGenerator = lazy(() => import("@/components/VisionGenerator"));
-const CustomerAccess = lazy(() => import("@/components/CustomerAccess"));
 const RotateDevicePrompt = lazy(() => import("@/components/RotateDevicePrompt"));
-const TryBeforeBuyDrawer = lazy(() => import("@/components/TryBeforeBuyDrawer"));
-const LetsTalkPrompt = lazy(() => import("@/components/LetsTalkPrompt"));
-const VisionPurchaseFlow = lazy(() => import("@/components/VisionPurchaseFlow"));
 
 const Index = () => {
-  const isMobile = useIsMobile();
-  const navigate = useNavigate();
-  const [chatOpen, setChatOpen] = useState(false);
   const [heroScrolled, setHeroScrolled] = useState(false);
   const [packagesOpen, setPackagesOpen] = useState(false);
   const [letsTalkOpen, setLetsTalkOpen] = useState(false);
-  const [tryBeforeBuyOpen, setTryBeforeBuyOpen] = useState(false);
-  const [visionPurchaseOpen, setVisionPurchaseOpen] = useState(false);
-  const [visionGenOpen, setVisionGenOpen] = useState(false);
-  const [customerAccessOpen, setCustomerAccessOpen] = useState(false);
-
-  // First-load only redirect to portal is handled centrally in AuthRedirectHandler (App.tsx).
-  // Do NOT force-redirect here, otherwise clicking "Home" from the portal would bounce back.
-
 
   useEffect(() => {
     let rafId = 0;
@@ -87,55 +68,7 @@ const Index = () => {
     };
   }, []);
 
-  useEffect(() => {
-    const onOpen = () => setTryBeforeBuyOpen(true);
-    const onClose = () => setTryBeforeBuyOpen(false);
-    window.addEventListener("pixcellor:try-before-buy-open", onOpen as EventListener);
-    window.addEventListener("pixcellor:try-before-buy-close", onClose as EventListener);
-    return () => {
-      window.removeEventListener("pixcellor:try-before-buy-open", onOpen as EventListener);
-      window.removeEventListener("pixcellor:try-before-buy-close", onClose as EventListener);
-    };
-  }, []);
-
-  useEffect(() => {
-    const onOpen = () => setVisionPurchaseOpen(true);
-    const onClose = () => setVisionPurchaseOpen(false);
-    window.addEventListener("pixcellor:vision-purchase-open", onOpen as EventListener);
-    window.addEventListener("pixcellor:vision-purchase-close", onClose as EventListener);
-    return () => {
-      window.removeEventListener("pixcellor:vision-purchase-open", onOpen as EventListener);
-      window.removeEventListener("pixcellor:vision-purchase-close", onClose as EventListener);
-    };
-  }, []);
-
-  useEffect(() => {
-    const onOpen = () => setVisionGenOpen(true);
-    const onClose = () => setVisionGenOpen(false);
-    window.addEventListener("pixcellor:vision-gen-open", onOpen as EventListener);
-    window.addEventListener("pixcellor:vision-gen-close", onClose as EventListener);
-    return () => {
-      window.removeEventListener("pixcellor:vision-gen-open", onOpen as EventListener);
-      window.removeEventListener("pixcellor:vision-gen-close", onClose as EventListener);
-    };
-  }, []);
-
-  useEffect(() => {
-    const onOpen = () => setCustomerAccessOpen(true);
-    const onClose = () => setCustomerAccessOpen(false);
-    window.addEventListener("pixcellor:customer-access-open", onOpen as EventListener);
-    window.addEventListener("pixcellor:customer-access-close", onClose as EventListener);
-    return () => {
-      window.removeEventListener("pixcellor:customer-access-open", onOpen as EventListener);
-      window.removeEventListener("pixcellor:customer-access-close", onClose as EventListener);
-    };
-  }, []);
-
-  // On tablet/desktop the chat is a movable, mountable panel — keep the
-  // logo and top buttons visible alongside it. On mobile the chat takes
-  // over the screen, so treat it like other overlays.
-  const otherOverlaysOpen = packagesOpen || letsTalkOpen || tryBeforeBuyOpen || visionPurchaseOpen || visionGenOpen || customerAccessOpen;
-  const overlayOpen = otherOverlaysOpen || (isMobile && chatOpen);
+  const overlayOpen = packagesOpen || letsTalkOpen;
 
   return (
     <div className="w-full">
@@ -156,17 +89,7 @@ const Index = () => {
           overlayOpen={overlayOpen}
         />
         <Suspense fallback={null}>
-          <PackagesDialog mobileTop hidden={heroScrolled || overlayOpen} chatOpen={chatOpen} />
-          <VisionGenerator hidden={heroScrolled || overlayOpen} chatOpen={chatOpen} />
-          <CustomerAccess hidden={heroScrolled || overlayOpen} chatOpen={chatOpen} />
-        </Suspense>
-        <Suspense fallback={null}>
-          <ChatBot isOpen={chatOpen} setIsOpen={setChatOpen} hidden={heroScrolled || overlayOpen} />
-        </Suspense>
-        <Suspense fallback={null}>
-          <TryBeforeBuyDrawer />
-          <LetsTalkPrompt />
-          <VisionPurchaseFlow />
+          <PackagesDialog mobileTop hidden={heroScrolled || overlayOpen} />
         </Suspense>
       </div>
       <Suspense fallback={null}>
