@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { Button } from "@/components/ui/button";
 import { Copy, ArrowRight, Share2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { OG_HOME } from "@/data/ogImages";
 
-const PROJECT_REF = "rkgjkvghejcmostuqkgw";
-const SHARE_IMG_BASE = `https://${PROJECT_REF}.supabase.co/functions/v1/affiliate-share-image`;
 const SITE = "https://pixcellor.com";
 
 const isValidCode = (raw: string) => /^[A-Z0-9-]{3,40}$/.test(raw);
@@ -16,34 +14,24 @@ export default function ReferralLanding() {
   const { code: rawCode } = useParams<{ code: string }>();
   const code = (rawCode || "").trim().toUpperCase();
   const valid = isValidCode(code);
-  const [inviter, setInviter] = useState<string>("A friend");
-
-  const shareImage = `${SHARE_IMG_BASE}?code=${encodeURIComponent(code)}`;
+  const inviter = "A friend";
+  const shareImage = OG_HOME;
   const pageUrl = `${SITE}/r/${code}`;
   const ctaUrl = `/?ref=${code}`;
 
   useEffect(() => {
     if (!valid) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase.rpc("get_affiliate_public" as never, { _code: code } as never) as unknown as { data: Array<{ share_name?: string | null }> | null };
-      if (cancelled) return;
-      const name = data && data[0]?.share_name;
-      if (name) setInviter(name);
-    })();
     // Auto-redirect after a brief moment so crawlers can read meta first.
-    const t = window.setTimeout(() => {
-      window.location.replace(ctaUrl);
-    }, 1800);
-    return () => { cancelled = true; window.clearTimeout(t); };
-  }, [code, ctaUrl, valid]);
+    const t = window.setTimeout(() => window.location.replace(ctaUrl), 1800);
+    return () => window.clearTimeout(t);
+  }, [ctaUrl, valid]);
 
   const title = useMemo(() =>
     valid ? `${inviter} invited you to Pixcellor — 10% off your first project`
           : "Pixcellor — Software, growth & design",
-  [inviter, valid]);
+  [valid]);
   const description = valid
-    ? `Use code ${code} at checkout. Buyers get 10% off, the inviter earns 5% commission. Real software, growth and design — done for you.`
+    ? `Mention code ${code} when you order. Buyers get 10% off, the inviter earns 5% commission. Real software, growth and design — done for you.`
     : "Software, growth and design — done for you.";
 
   const copy = async (txt: string) => {

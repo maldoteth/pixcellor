@@ -1,5 +1,6 @@
-import { Briefcase, Facebook, Linkedin, MessageSquare, Phone, ScrollText, ShoppingCart, User } from "lucide-react";
+import { Briefcase, Facebook, Linkedin, MessageSquare, Phone, ScrollText, ShoppingCart } from "lucide-react";
 import { Link } from "react-router-dom";
+import { openEnquiry } from "@/lib/enquiries";
 
 const Footer = () => {
   const iconClass = "w-4 h-4 md:w-3.5 md:h-3.5";
@@ -44,9 +45,9 @@ const Footer = () => {
           </a>
           <button
             type="button"
-            aria-label="Open live chat"
+            aria-label="Send us a message"
             className={itemClass}
-            onClick={() => window.dispatchEvent(new Event("pixcellor:open-chat"))}
+            onClick={() => openEnquiry()}
           >
             <MessageSquare className={iconClass} />
           </button>
@@ -73,14 +74,6 @@ const Footer = () => {
           >
             <Briefcase className={iconClass} />
           </Link>
-          <button
-            type="button"
-            aria-label="Customer log in"
-            className={itemClass}
-            onClick={() => window.dispatchEvent(new Event("pixcellor:open-login"))}
-          >
-            <User className={iconClass} />
-          </button>
         </div>
       </div>
     </footer>

@@ -6,9 +6,8 @@ import { ChevronDown, ChevronUp, X, BookOpen, ShoppingCart, Phone, Tag } from "l
 
 import Footer from "@/components/Footer";
 import PackagesDialog from "@/components/PackagesDialog";
-import { recordScrollDepth } from "@/lib/checkoutTracking";
 import { CircularGallery, type GalleryItem } from "@/components/ui/circular-gallery";
-import { supabase } from "@/integrations/supabase/client";
+import { PORTFOLIO } from "@/data/portfolio";
 
 // Import hero UI images
 import ui1 from '@/assets/hero/ui-1.webp';
@@ -428,7 +427,6 @@ export default function IntroAnimation({ onVirtualScrollChange, overlayOpen }: I
                     scrollRef.current = HERO_MORPH_END;
                     virtualScroll.set(HERO_MORPH_END);
                     onVirtualScrollChangeRef.current?.(HERO_MORPH_END);
-                    recordScrollDepth((HERO_MORPH_END / MAX_SCROLL) * 100);
                     scrollBreakUntilRef.current = now + SCROLL_BREAK_DURATION;
                     if (source === "touch") touchNeedsReleaseRef.current = true;
                     return;
@@ -442,7 +440,6 @@ export default function IntroAnimation({ onVirtualScrollChange, overlayOpen }: I
             scrollRef.current = newScroll;
             virtualScroll.set(newScroll);
             onVirtualScrollChangeRef.current?.(newScroll);
-            recordScrollDepth((newScroll / MAX_SCROLL) * 100);
         };
 
         const handleWheel = (e: WheelEvent) => {
@@ -772,7 +769,7 @@ export default function IntroAnimation({ onVirtualScrollChange, overlayOpen }: I
 
 
 
-    // Portfolio gallery items pulled from DB; rotation driven by hero virtual scroll
+    // Portfolio gallery items, mounted once the hero is idle; rotation driven by hero virtual scroll
     const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([]);
 
     const advanceHeroFromArrow = () => {
@@ -821,39 +818,29 @@ export default function IntroAnimation({ onVirtualScrollChange, overlayOpen }: I
         let idleId: number | undefined;
         let timeoutId: number | undefined;
 
-        const loadPortfolio = async () => {
+        const loadPortfolio = () => {
             if (disposed || loadStarted) return;
             loadStarted = true;
-            const { data } = await supabase
-                .from("portfolio_projects")
-                .select("name,url,category,description,image_url")
-                .order("display_order", { ascending: true });
-            if (!data || disposed) return;
             setGalleryItems(
-                data.map((p: { name: string; url: string; category: string | null; description: string | null; image_url: string | null }) => ({
+                PORTFOLIO.map((p) => ({
                     common: p.name,
-                    binomial: p.category ?? "",
-                    photo: {
-                        url: p.image_url ?? `https://image.thum.io/get/width/900/crop/1200/https://${p.url}`,
-                        text: p.description ?? p.name,
-                        pos: "50% 0%",
-                        by: p.url,
-                    },
+                    binomial: p.category,
+                    photo: { url: p.image, text: p.description ?? p.name, pos: "50% 0%", by: p.url ?? "" },
                 }))
             );
         };
 
         const startWhenNeeded = virtualScroll.on("change", (value) => {
-            if (value > HERO_MORPH_END * 0.4) void loadPortfolio();
+            if (value > HERO_MORPH_END * 0.4) loadPortfolio();
         });
         const idleWindow = window as typeof window & {
             requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
             cancelIdleCallback?: (id: number) => void;
         };
         if (idleWindow.requestIdleCallback) {
-            idleId = idleWindow.requestIdleCallback(() => void loadPortfolio(), { timeout: 1800 });
+            idleId = idleWindow.requestIdleCallback(() => loadPortfolio(), { timeout: 1800 });
         } else {
-            timeoutId = window.setTimeout(() => void loadPortfolio(), 900);
+            timeoutId = window.setTimeout(() => loadPortfolio(), 900);
         }
 
         return () => {

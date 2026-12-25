@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/accordion";
 import HoneypotField from "@/components/HoneypotField";
 import { useAntiSpam } from "@/lib/anti-spam";
-import { supabase } from "@/integrations/supabase/client";
+import { ENQUIRY_FAILED, sendEnquiry } from "@/lib/enquiries";
 import { trackAdsConversion } from "@/lib/ads-tracking";
 import CallBookingPicker, { type BookingSelection } from "@/components/CallBookingPicker";
 import PackageCompareTable from "@/components/PackageCompareTable";
@@ -147,6 +147,8 @@ const FAQ = [
   },
 ];
 
+const NO_BOOKED_SLOTS: string[] = [];
+
 const GetStarted = () => {
   const formRef = useRef<HTMLDivElement>(null);
   const [values, setValues] = useState<FormValues>({
@@ -163,7 +165,6 @@ const GetStarted = () => {
   const [booking, setBooking] = useState<BookingSelection | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [confirmedLabel, setConfirmedLabel] = useState<string>("");
-  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
   const { honeypotValue, setHoneypotValue, isHuman } = useAntiSpam();
   const [billing, setBilling] = useState<"monthly" | "yearly">("monthly");
 
@@ -173,20 +174,6 @@ const GetStarted = () => {
     return () => {
       document.documentElement.style.scrollBehavior = "";
     };
-  }, []);
-
-  // Fetch booked slots for the next 30 days so we can hide them in the picker
-  useEffect(() => {
-    const from = new Date();
-    const to = new Date();
-    to.setDate(to.getDate() + 35);
-    const url = `https://rkgjkvghejcmostuqkgw.supabase.co/functions/v1/book-call?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-    fetch(url)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.ok && Array.isArray(data.booked)) setBookedSlots(data.booked);
-      })
-      .catch(() => {});
   }, []);
 
   const scrollToForm = () => {
@@ -236,43 +223,23 @@ const GetStarted = () => {
     }
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.functions.invoke("book-call", {
-        body: {
-          name: values.name.trim(),
-          email: values.email.trim(),
-          phone: values.phone.trim(),
-          company: values.company?.trim() || null,
-          brief: values.brief?.trim() || null,
-          preference: booking.preference,
-          scheduled_at: booking.scheduledAt,
-          source: "ads_landing",
-          hp: honeypotValue,
-        },
+      await sendEnquiry({
+        kind: "Call booking",
+        name: values.name.trim(),
+        email: values.email.trim(),
+        phone: values.phone.trim(),
+        company: values.company?.trim(),
+        message: values.brief?.trim(),
+        details: { "When to call": booking.label },
+        honeypot: honeypotValue,
       });
-      if (error) throw error;
-      if (!data?.ok) {
-        if (data?.error === "slot_taken") {
-          setBookingError("Sorry — that slot was just taken. Please pick another time.");
-          // refresh booked slots
-          const from = new Date();
-          const to = new Date();
-          to.setDate(to.getDate() + 35);
-          const url = `https://rkgjkvghejcmostuqkgw.supabase.co/functions/v1/book-call?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-          fetch(url).then((r) => r.json()).then((d) => {
-            if (d?.ok) setBookedSlots(d.booked || []);
-          }).catch(() => {});
-          setBooking(null);
-          return;
-        }
-        throw new Error(data?.error || "unknown_error");
-      }
-
-      setConfirmedLabel(data.when_label || data.preference_label || booking.label);
+      setConfirmedLabel(booking.scheduledAt ? booking.label : "");
       trackAdsConversion();
       setDone(true);
+      // The form is taller than the thank-you message, so bring the message into view.
+      requestAnimationFrame(scrollToForm);
     } catch (err) {
-      console.error("book-call submit failed", err);
-      toast.error("Something went wrong — please try again or email hello@pixcellor.com.");
+      toast.error(err instanceof Error ? err.message : ENQUIRY_FAILED);
     } finally {
       setSubmitting(false);
     }
@@ -515,7 +482,7 @@ const GetStarted = () => {
                             className="space-y-4"
                           >
                             <CallBookingPicker
-                              bookedSlots={bookedSlots}
+                              bookedSlots={NO_BOOKED_SLOTS}
                               value={booking}
                               onChange={(v) => { setBooking(v); setBookingError(null); }}
                             />
@@ -551,7 +518,7 @@ const GetStarted = () => {
                             </div>
 
                             <p className="text-[11px] text-white/40 text-center">
-                              You&apos;ll get an instant email confirmation. By submitting you agree to be contacted by Pixcellor about your enquiry.
+                              We&apos;ll confirm by phone or email. By submitting you agree to be contacted by Pixcellor about your enquiry.
                             </p>
                           </motion.div>
                         )}
@@ -568,19 +535,12 @@ const GetStarted = () => {
                   <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center mx-auto mb-5">
                     <Check className="w-7 h-7 text-emerald-400" />
                   </div>
-                  <h2 className="text-2xl font-semibold">You&apos;re booked in.</h2>
+                  <h2 className="text-2xl font-semibold">Thanks, we&apos;ve got your request.</h2>
                   <p className="mt-2 text-white/70">
                     {confirmedLabel
-                      ? <>We&apos;ll call you on <span className="text-white">{confirmedLabel}</span>. A confirmation is on its way to your inbox.</>
-                      : <>We&apos;ll be in touch shortly. A confirmation is on its way to your inbox.</>}
+                      ? <>You asked for <span className="text-white">{confirmedLabel}</span>. We&apos;ll be in touch to confirm it.</>
+                      : <>We&apos;ll be in touch shortly.</>}
                   </p>
-                  <div className="mt-5 mx-auto max-w-md rounded-2xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-3 text-left">
-                    <p className="text-[13px] text-amber-100/90 leading-snug">
-                      <span className="font-semibold">📬 Don&apos;t see it?</span>{" "}
-                      Check your <span className="font-medium">spam / junk folder</span> for an email from{" "}
-                      <span className="font-mono text-amber-200">pixcellor.com</span> and mark it as &ldquo;Not Junk&rdquo; so future ones land in your inbox.
-                    </p>
-                  </div>
                   <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
                     <Link to="/portfolio">
                       <Button variant="outline" className="border-white/20 text-white hover:bg-white/10">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { openEnquiry } from "@/lib/enquiries";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -19,32 +19,27 @@ import SeoHead from "@/components/SeoHead";
 import { OG_PACKAGE_BY_SLUG } from "@/data/ogImages";
 import { Button } from "@/components/ui/button";
 import PackageCompareTable from "@/components/PackageCompareTable";
-import PackageReviews from "@/components/PackageReviews";
 import { PACKAGE_DETAILS, type PackageDetail, type PackageCta } from "@/data/packages";
 import AuroraBackdrop from "@/components/AuroraBackdrop";
 
 const SITE_ORIGIN = "https://pixcellor.com";
 
-function dispatchCta(action: PackageCta) {
-  if (action === "sales") {
-    window.location.href = "/get-started";
-    return;
-  }
-  setTimeout(() => {
-    if (action === "buy" || action === "packages") {
-      window.dispatchEvent(new CustomEvent("pixcellor:open-packages"));
-    }
-  }, 60);
+/** Sales buttons open the call booking page. Every other button starts an order enquiry. */
+function runCta(action: PackageCta, order: () => void) {
+  if (action === "sales") window.location.href = "/get-started";
+  else order();
 }
 
 function CtaButton({
   label,
   action,
+  order,
   variant = "primary",
   className = "",
 }: {
   label: string;
   action: PackageCta;
+  order: () => void;
   variant?: "primary" | "secondary";
   className?: string;
 }) {
@@ -52,7 +47,7 @@ function CtaButton({
     return (
       <Button
         variant="pricing"
-        onClick={() => dispatchCta(action)}
+        onClick={() => runCta(action, order)}
         className={`h-auto px-6 py-3 text-sm font-semibold uppercase tracking-wider ${className}`}
       >
         {label} <ArrowRight className="h-4 w-4" />
@@ -62,7 +57,7 @@ function CtaButton({
   return (
     <button
       type="button"
-      onClick={() => dispatchCta(action)}
+      onClick={() => runCta(action, order)}
       className={`inline-flex items-center justify-center gap-2 rounded-md px-6 py-3 text-sm font-semibold uppercase tracking-wider transition-all hover:brightness-110 active:scale-[0.98] border border-foreground/20 bg-background/30 text-foreground backdrop-blur-md hover:bg-background/50 ${className}`}
     >
       {label}
@@ -76,27 +71,6 @@ const fadeUp = {
   viewport: { once: true, margin: "-80px" } as const,
   transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const },
 };
-
-function StarRow({ count }: { count: number }) {
-  return (
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new CustomEvent("pixcellor:open-reviews-drawer"))}
-      className="flex items-center gap-1.5 group rounded-md -mx-1 px-1 py-0.5 hover:bg-foreground/5 transition-colors"
-      aria-label="See all reviews"
-    >
-      <div className="flex items-center gap-0.5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Star key={i} className="h-3.5 w-3.5 fill-foreground text-foreground" />
-        ))}
-      </div>
-      <span className="text-xs text-foreground/70 group-hover:text-foreground underline-offset-4 group-hover:underline">
-        5.0 · {count} {count === 1 ? "review" : "reviews"}
-      </span>
-    </button>
-  );
-}
-
 
 function JsonLd({ pkg }: { pkg: PackageDetail }) {
   const data = useMemo(
@@ -179,21 +153,7 @@ export default function PackageDetailPage() {
 }
 
 function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, displayPrice, displayBilling, enterpriseSize, setEnterpriseSize, isEnterpriseLarge }: { slug: string; pkg: PackageDetail; billing: "monthly" | "yearly"; setBilling: (b: "monthly" | "yearly") => void; hasYearly: boolean; displayPrice: string; displayBilling: string; enterpriseSize: "small" | "large"; setEnterpriseSize: (s: "small" | "large") => void; isEnterpriseLarge: boolean }) {
-  const [reviewCount, setReviewCount] = useState(0);
-
-  useEffect(() => {
-    let mounted = true;
-    supabase
-      .from("package_reviews")
-      .select("id", { count: "exact", head: true })
-      .eq("package_slug", slug)
-      .then(({ count }) => {
-        if (mounted) setReviewCount(count ?? 0);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [slug]);
+  const order = () => openEnquiry({ mode: "order", packageName: pkg.name, billing: `${displayPrice} ${displayBilling}` });
 
   return (
     <div className="relative min-h-screen text-foreground overflow-hidden" style={{ background: "#000" }}>
@@ -243,12 +203,6 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
             )}
           </h1>
           <p className="mt-3 text-base md:text-xl text-foreground/70 max-w-3xl">{pkg.tagline}</p>
-
-          {slug !== "retainer-enterprise" && (
-            <div className="mt-4">
-              <StarRow count={reviewCount} />
-            </div>
-          )}
 
           <p className="mt-6 text-sm md:text-base text-foreground/80 max-w-3xl leading-relaxed">
             {pkg.blurb}
@@ -310,9 +264,9 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
           </div>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} />
+            <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} order={order} />
             {pkg.secondaryCta && (
-              <CtaButton label={pkg.secondaryCta.label} action={pkg.secondaryCta.action} variant="secondary" />
+              <CtaButton label={pkg.secondaryCta.label} action={pkg.secondaryCta.action} order={order} variant="secondary" />
             )}
           </div>
 
@@ -330,10 +284,6 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
             ))}
           </div>
         </motion.section>
-
-        {/* REVIEWS */}
-        {pkg.slug !== "retainer-enterprise" && <PackageReviews slug={pkg.slug} />}
-
 
         {/* WHAT'S INCLUDED */}
         <motion.section {...fadeUp} className="mb-12 md:mb-16">
@@ -434,7 +384,7 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
                 </div>
 
                 <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} />
+                  <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} order={order} />
                   <span className="text-xs text-foreground/60">Smart website. Always current. Always improving.</span>
                 </div>
               </div>
@@ -522,7 +472,7 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
                   </ul>
 
                   <div className="mt-8 flex flex-wrap items-center gap-3">
-                    <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} />
+                    <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} order={order} />
                     <Link
                       to="/services/cyber-security"
                       className="text-xs uppercase tracking-wider text-foreground/70 hover:text-foreground underline-offset-4 hover:underline"
@@ -695,7 +645,7 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
                       <CalendarDays className="h-4 w-4" />
                       Book a call
                     </a>
-                    <CtaButton label="Talk to sales" action="sales" variant="secondary" />
+                    <CtaButton label="Talk to sales" action="sales" order={order} variant="secondary" />
                   </div>
                 </div>
               </div>
@@ -734,9 +684,9 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
           <h3 className="text-xl md:text-2xl font-bold">Ready to start with {pkg.name}?</h3>
           <p className="mt-2 text-sm md:text-base text-foreground/70 max-w-xl mx-auto">{pkg.blurb}</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} />
+            <CtaButton label={pkg.primaryCta.label} action={pkg.primaryCta.action} order={order} />
             {pkg.secondaryCta && (
-              <CtaButton label={pkg.secondaryCta.label} action={pkg.secondaryCta.action} variant="secondary" />
+              <CtaButton label={pkg.secondaryCta.label} action={pkg.secondaryCta.action} order={order} variant="secondary" />
             )}
           </div>
         </motion.section>
@@ -750,7 +700,7 @@ function PackageDetailInner({ slug, pkg, billing, setBilling, hasYearly, display
         </div>
         <Button
           variant="pricing"
-          onClick={() => dispatchCta(pkg.primaryCta.action)}
+          onClick={() => runCta(pkg.primaryCta.action, order)}
           className="h-auto shrink-0 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider"
         >
           {pkg.primaryCta.label} <ArrowRight className="h-3.5 w-3.5" />
